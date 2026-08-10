@@ -11,6 +11,9 @@
     "build": "vite build",
     "clean": "rm -rf dist"
   },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "dependencies": {
     "@logseq/libs": "^0.3.3",
     "logseq-l10n": "^0.2.0",

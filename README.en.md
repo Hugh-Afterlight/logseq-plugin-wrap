@@ -24,6 +24,10 @@ Create custom text wrappings and replacements with optional key bindings for sel
 | Red / Green / Blue text color | Colored text |
 | Remove formatting | Toolbar button; shortcut can be customized in settings |
 
+## Logseq DB on desktop
+
+Builds with DB support work in database graphs in the Logseq desktop app. Standard Cloze is available, and Invisible Cloze is hidden in DB graphs. The built-in italic button uses `*selected text*` in DB graphs so it can italicize part of a word.
+
 ## Installation
 
 Search for **Text Wrapper Plus** in the Logseq Marketplace, or download the zip from [Releases](https://github.com/Hugh-Afterlight/logseq-plugin-wrap/releases) and load it manually.

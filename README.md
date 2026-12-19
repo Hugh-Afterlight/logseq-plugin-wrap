@@ -24,6 +24,10 @@
 | 红/绿/蓝 文字色 | 彩色文字 |
 | 一键去除格式 | 工具栏按钮；可在设置里自定义快捷键 |
 
+## 桌面版 Logseq DB
+
+包含 DB 适配的构建可在桌面版 Logseq 的数据库图谱中使用。普通 Cloze 可用，隐形 Cloze 在 DB 图谱中隐藏。内置斜体按钮在 DB 图谱中使用 `*选中文字*`，也能将一个单词中选中的部分设为斜体。
+
 ## 安装
 
 在 Logseq 插件市场搜索 **Text Wrapper Plus** 安装，或从 [Releases](https://github.com/Hugh-Afterlight/logseq-plugin-wrap/releases) 下载 zip 手动加载。

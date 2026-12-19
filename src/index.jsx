@@ -137,24 +137,22 @@ async function main() {
     }
     .kef-wrap-tb-list:hover .kef-wrap-tb-itemlist,
     .kef-wrap-tb-list:focus-within .kef-wrap-tb-itemlist {
-      transform: translateX(-50%) scaleY(1);
       opacity: 1;
       pointer-events: auto;
     }
     .kef-wrap-tb-itemlist {
       position: absolute;
-      top: calc(100% + 3px);
+      /* Keep the pointer inside the group while it moves into the submenu. */
+      top: calc(100% - 1px);
       left: 50%;
-      transform: translateX(-50%) scaleY(0);
+      transform: translateX(-50%);
       background: var(--kef-wrap-tb-bg);
       border: 1px solid rgba(255, 255, 255, 0.08);
       border-radius: 7px;
       box-shadow: var(--kef-wrap-tb-shadow);
-      transform-origin: top center;
       opacity: 0;
       pointer-events: none;
-      will-change: transform;
-      transition: transform 100ms ease-in-out, opacity 100ms ease-in-out;
+      transition: opacity 100ms ease-in-out;
       display: flex;
       flex-direction: column;
       align-items: center;

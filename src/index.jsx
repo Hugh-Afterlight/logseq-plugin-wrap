@@ -6,6 +6,7 @@ import Toolbar from "./Toolbar.jsx"
 import zhCN from "./translations/zh-CN.json"
 
 const TOOLBAR_ID = "kef-wrap-toolbar"
+const INVISIBLE_CLOZE = "wrap-cloze-invisible"
 let toolbar
 let textarea
 const useCustMark = true
@@ -31,7 +32,72 @@ async function main() {
 
   await setup({ builtinTranslations: { "zh-CN": zhCN } })
 
-  const definitions = await getDefinitions()
+  const allDefinitions = await getDefinitions()
+  let definitions = []
+  let graphRevision = 0
+  let isDbGraph = false
+  let invisibleClozeEnabled = false
+  const model = {}
+  const commands = new Map()
+
+  async function refreshRules() {
+    const revision = ++graphRevision
+    invisibleClozeEnabled = false
+    let isDb = false
+    if (typeof logseq.App.checkCurrentIsDbGraph === "function") {
+      try {
+        isDb = (await logseq.App.checkCurrentIsDbGraph()) === true
+      } catch (error) {
+        console.warn("[wrap-plus] Could not determine the graph type", error)
+      }
+    }
+    if (revision !== graphRevision) return
+
+    isDbGraph = isDb
+    invisibleClozeEnabled = !isDb
+    definitions = isDb ? withoutInvisibleCloze(allDefinitions) : allDefinitions
+    const rules = definitions.flatMap((definition) =>
+      definition.key.startsWith("group-") ? definition.items : [definition],
+    )
+
+    if (isDb && commands.has(INVISIBLE_CLOZE)) {
+      const unregister = commands.get(INVISIBLE_CLOZE)
+      if (typeof unregister === "function") {
+        unregister()
+        commands.delete(INVISIBLE_CLOZE)
+      } else {
+        // The bundled SDK registers commands without returning a disposer.
+        const api = parent.logseq?.api
+        if (typeof api?.unregister_plugin_simple_command === "function") {
+          api.unregister_plugin_simple_command(logseq.baseInfo.id, INVISIBLE_CLOZE)
+          commands.delete(INVISIBLE_CLOZE)
+        }
+      }
+    }
+    for (const rule of rules) {
+      if (!model[rule.key]) {
+        registerModel(
+          model,
+          rule,
+          () => rule.key !== INVISIBLE_CLOZE || invisibleClozeEnabled,
+          () => isDbGraph,
+        )
+      }
+      if (rule.binding && !commands.has(rule.key)) {
+        commands.set(rule.key, registerCommand(model, rule))
+      }
+    }
+    logseq.provideModel(model)
+    if (toolbar) render(<Toolbar items={definitions} model={model} />, toolbar)
+  }
+
+  const stopGraphListener = logseq.App.onCurrentGraphChanged?.(() => {
+    textarea?.removeEventListener("keydown", deletionWorkaroundHandler)
+    textarea = null
+    if (toolbar) toolbar.style.opacity = "0"
+    void refreshRules()
+  })
+  await refreshRules()
 
   logseq.provideStyle(`
     :root {
@@ -178,18 +244,7 @@ async function main() {
     }
   `)
 
-  const model = {}
-  for (const definition of definitions) {
-    if (definition.key.startsWith("group-")) {
-      for (const def of definition.items) {
-        registerModel(model, def)
-      }
-    } else {
-      registerModel(model, definition)
-    }
-  }
-  logseq.provideModel(model)
-
+  let toolbarObserver
   if (logseq.settings?.toolbar ?? true) {
     logseq.provideUI({
       key: TOOLBAR_ID,
@@ -208,9 +263,11 @@ async function main() {
       )
     }
 
-    // Let div root element get generated first.
-    setTimeout(async () => {
-      toolbar = parent.document.getElementById(TOOLBAR_ID)
+    const mountToolbar = () => {
+      const root = parent.document.getElementById(TOOLBAR_ID)
+      if (!root) return
+      toolbarObserver?.disconnect()
+      toolbar = root
       render(<Toolbar items={definitions} model={model} />, toolbar)
 
       toolbar.addEventListener("transitionend", onToolbarTransitionEnd)
@@ -222,12 +279,22 @@ async function main() {
       mainContentContainer?.addEventListener("scroll", onScroll, {
         passive: true,
       })
-    }, 0)
+    }
+    toolbarObserver = new MutationObserver(mountToolbar)
+    toolbarObserver.observe(parent.document.documentElement, {
+      childList: true,
+      subtree: true,
+    })
+    mountToolbar()
   }
 
-  parent.document.addEventListener("selectionchange", (e) => onSelectionChange(e))
+  parent.document.addEventListener("selectionchange", onSelectionChange)
 
   logseq.beforeunload(async () => {
+    graphRevision++
+    invisibleClozeEnabled = false
+    stopGraphListener?.()
+    toolbarObserver?.disconnect()
     if (textarea) {
       textarea.removeEventListener("keydown", deletionWorkaroundHandler)
     }
@@ -242,17 +309,16 @@ async function main() {
     parent.document.removeEventListener("selectionchange", onSelectionChange)
   })
 
-  for (const definition of definitions) {
-    if (definition.key.startsWith("group-")) {
-      for (const def of definition.items) {
-        registerCommand(model, def)
-      }
-    } else {
-      registerCommand(model, definition)
-    }
-  }
-
   console.log("#wrap loaded")
+}
+
+function withoutInvisibleCloze(definitions) {
+  return definitions.flatMap((definition) => {
+    if (definition.key === INVISIBLE_CLOZE) return []
+    if (!definition.key.startsWith("group-")) return [definition]
+    const items = definition.items.filter(({ key }) => key !== INVISIBLE_CLOZE)
+    return items.length ? [{ ...definition, items }] : []
+  })
 }
 
 async function getDefinitions() {
@@ -350,6 +416,7 @@ span[data-ref="#cloze"] + mark:hover {
           label: t("Wrap as italic text"),
           binding: "",
           template: "_$^_",
+          dbTemplate: "*$^*",
           icon: `<svg t="1645772015907" class="icon" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg" p-id="4982" width="200" height="200"><path d="M768 85.792h-288a32 32 0 0 0 0 64h96.32l-230.336 704H256a32 32 0 0 0 0 64h288a32 32 0 0 0 0-64h-93.728l230.528-704H768a32 32 0 0 0 0-64z" p-id="4983" fill="#eeeeee"></path></svg>`,
         },
         {
@@ -452,17 +519,24 @@ span[data-ref="#cloze"] + mark:hover {
 }
 
 function registerCommand(model, { key, label, binding }) {
-  if (!binding) return
-  logseq.App.registerCommandPalette(
+  return logseq.App.registerCommandPalette(
     { key, label, keybinding: { binding } },
     model[key],
   )
 }
 
-function registerModel(model, { key, template, regex, replacement }) {
-  model[key] = key.startsWith("wrap-")
-    ? () => updateBlockText(wrap, template)
-    : () => updateBlockText(repl, regex, replacement)
+function registerModel(
+  model,
+  { key, template, dbTemplate, regex, replacement },
+  canRun,
+  isDbGraph,
+) {
+  model[key] = () => {
+    if (!canRun()) return
+    return key.startsWith("wrap-")
+      ? updateBlockText(wrap, isDbGraph() ? dbTemplate ?? template : template)
+      : updateBlockText(repl, regex, replacement)
+  }
 }
 
 async function updateBlockText(producer, ...args) {
